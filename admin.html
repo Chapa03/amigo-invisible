@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Control del sorteo · Familia Chaparro</title>
+<meta name="claude:search" content="Panel de control privado del amigo invisible familiar. Quien organiza entra con Google, ve quién ha abierto ya su resultado sin ver los emparejamientos, libera nombres o repite el sorteo completo.">
+<link href="https://fonts.googleapis.com/css2?family=Pacifico&family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--red:#a3122a;--deep:#6e0a1c;--gold:#f4c95d;--pine:#0f5a3c;--cream:#fff7ec;--ink:#2a0a10}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:linear-gradient(var(--red),var(--deep)) fixed;color:var(--cream);font:16px/1.5 Nunito,system-ui,sans-serif;min-height:100dvh}
+main{max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 24px) 16px 40px}
+h1{font:400 34px/1.1 Pacifico,cursive;margin:0;text-align:center}
+.sub{text-align:center;margin:4px 0 20px;font-weight:800;color:var(--gold)}
+.caja{background:var(--cream);color:var(--ink);border-radius:22px;padding:18px;margin-bottom:16px}
+.caja h2{margin:0 0 6px;font-size:19px}
+.caja p{margin:0 0 12px}
+button{font:inherit;cursor:pointer;border:0}
+.btn{display:block;width:100%;padding:14px;border-radius:16px;font-weight:900;font-size:17px;min-height:50px}
+.oro{background:var(--gold);color:var(--ink)}
+.rojo{background:var(--red);color:#fff}
+.gris{background:#eadccb;color:var(--ink)}
+.fila{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid #eadccb}
+.fila:first-child{border-top:0}
+.av{flex:none;width:42px;height:42px;border-radius:50%;object-fit:cover;background:linear-gradient(135deg,var(--pine),#1f8a5c);display:grid;place-items:center;color:#fff;font-weight:900}
+.fila .n{font-weight:900;flex:1}
+.fila small{display:block;font-weight:700;color:#7a5a52}
+.ok{color:#0f7a4c}
+.mini{background:#f3e3cf;color:var(--ink);border-radius:12px;padding:8px 12px;font-weight:800;font-size:14px;min-height:40px}
+.barra{height:12px;background:#eadccb;border-radius:9px;overflow:hidden;margin:6px 0 4px}
+.barra i{display:block;height:100%;background:var(--pine);border-radius:9px;transition:width .4s}
+.msg{font-weight:800}
+.hide{display:none!important}
+.peligro{border:3px solid var(--red)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Control del sorteo</h1>
+  <p class="sub">Amigo invisible · Familia Chaparro</p>
+
+  <section class="caja" id="login">
+    <h2>Solo para quien organiza</h2>
+    <p>Entra con tu cuenta de Google. Aquí no se ve nunca a quién le toca cada uno.</p>
+    <button class="btn oro" id="entrar">Entrar con Google</button>
+    <p class="msg" id="loginMsg" style="margin:10px 0 0"></p>
+  </section>
+
+  <div id="panel" class="hide">
+    <section class="caja">
+      <h2 id="estadoTit">Cargando…</h2>
+      <div class="barra"><i id="barra" style="width:0"></i></div>
+      <p id="estadoTxt" style="margin:0"></p>
+    </section>
+
+    <section class="caja" id="lista"></section>
+
+    <section class="caja peligro">
+      <h2 id="sorteoTit">Repetir el sorteo</h2>
+      <p id="sorteoTxt">Hace un sorteo nuevo para todos y borra todas las reservas. Úsalo si alguien ha visto el resultado de otra persona. Después avisa por WhatsApp para que todo el mundo vuelva a entrar.</p>
+      <button class="btn rojo" id="repetir">Repetir sorteo completo</button>
+      <div id="confirma" class="hide">
+        <p class="msg" style="margin:12px 0">¿Seguro? Todos tendrán que volver a entrar.</p>
+        <button class="btn rojo" id="repetirSi">Sí, hacer sorteo nuevo</button>
+        <button class="btn gris" id="repetirNo" style="margin-top:8px">Cancelar</button>
+      </div>
+      <p class="msg" id="sorteoMsg" style="margin:10px 0 0"></p>
+    </section>
+
+    <button class="btn gris" id="salir">Cerrar sesión</button>
+  </div>
+</main>
+
+<script src="config.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script>
+{
+const C=window.AI_CONFIG, DB=C.firebase.databaseURL.replace(/\/$/,""), $=s=>document.querySelector(s);
+const GENTE=C.gente.map(([id,nombre])=>({id,nombre,foto:C.sinFoto.includes(id)?null:`fotos/${id}.jpg`}));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const av=p=>p.foto?`<img class="av" src="${p.foto}" alt="">`:`<span class="av">${esc(p.nombre[0])}</span>`;
+const fecha=t=>new Date(t).toLocaleString("es-ES",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+firebase.initializeApp(C.firebase);
+const auth=firebase.auth();
+let token=null, S=null, R={};
+
+$("#entrar").onclick=async()=>{
+  const p=new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({prompt:"select_account"});
+  try{await auth.signInWithPopup(p)}
+  catch(e){ if(e.code==="auth/popup-blocked"||e.code==="auth/operation-not-supported-in-this-environment") auth.signInWithRedirect(p);
+    else $("#loginMsg").textContent="No se pudo entrar ("+e.code+")."}
+};
+$("#salir").onclick=()=>auth.signOut();
+auth.onAuthStateChanged(async u=>{
+  $("#login").classList.toggle("hide",!!u); $("#panel").classList.toggle("hide",!u);
+  if(!u){token=null;return}
+  token=await u.getIdToken(); cargar();
+});
+
+const api=async(path,opt={})=>{
+  if(auth.currentUser) token=await auth.currentUser.getIdToken();
+  const r=await fetch(`${DB}/${path}.json?auth=${encodeURIComponent(token)}`,opt);
+  if(r.status===401){throw new Error("permiso")} if(!r.ok) throw new Error("red");
+  return r.json();
+};
+
+async function cargar(){
+  try{
+    S=await api("actual");
+    R=S&&S.salt?(await api(`reservas/${S.salt}`))||{}:{};
+    pintar();
+  }catch(e){$("#estadoTit").textContent="No se pudo cargar";$("#estadoTxt").textContent="Revisa la conexión y recarga."}
+}
+function pintar(){
+  const n=Object.keys(R).length;
+  if(!S||!S.salt){
+    $("#estadoTit").textContent="Todavía no hay sorteo";$("#estadoTxt").textContent="Pulsa «Hacer el sorteo» abajo. Nadie, ni tú, verá los emparejamientos.";
+    $("#barra").style.width="0";$("#lista").classList.add("hide");
+    $("#sorteoTit").textContent="Hacer el sorteo";$("#sorteoTxt").textContent="Crea el sorteo para los 14. Cada uno verá solo el suyo.";$("#repetir").textContent="Hacer el sorteo";
+    return;
+  }
+  $("#sorteoTit").textContent="Repetir el sorteo";$("#repetir").textContent="Repetir sorteo completo";
+  $("#sorteoTxt").textContent="Hace un sorteo nuevo para todos y borra todas las reservas. Úsalo si alguien ha visto el resultado de otra persona. Después avisa por WhatsApp para que todo el mundo vuelva a entrar.";
+  $("#estadoTit").textContent=`${n} de ${GENTE.length} ya lo han descubierto`;
+  $("#estadoTxt").textContent=`Sorteo hecho el ${fecha(S.creado)}.`;
+  $("#barra").style.width=(n/GENTE.length*100)+"%";
+  $("#lista").classList.remove("hide");
+  $("#lista").innerHTML=`<h2>Quién ha entrado</h2><p style="font-size:14px;color:#7a5a52">«Liberar» deja entrar a esa persona desde otro móvil. Úsalo si alguien se equivocó de nombre pero no llegó a ver el resultado (si lo vio, repite el sorteo).</p>`+
+    GENTE.map(p=>{const r=R[p.id];return `<div class="fila">${av(p)}<span class="n">${esc(p.nombre)}<small class="${r?"ok":""}">${r?"Lo vio el "+fecha(r.cuando):"Pendiente"}</small></span>${r?`<button class="mini" data-lib="${p.id}">Liberar</button>`:""}</div>`}).join("");
+}
+$("#lista").addEventListener("click",async e=>{
+  const b=e.target.closest("[data-lib]"); if(!b)return;
+  if(b.dataset.ok!=="1"){b.dataset.ok="1";b.textContent="¿Seguro?";setTimeout(()=>{b.dataset.ok="";b.textContent="Liberar"},4000);return}
+  b.textContent="…";
+  try{await api(`reservas/${S.salt}/${b.dataset.lib}`,{method:"DELETE"});delete R[b.dataset.lib];pintar()}
+  catch(e){b.textContent=e.message==="permiso"?"Sin permiso":"Error"}
+});
+
+/* sorteo: una sola cadena aleatoria (nadie se toca a sí mismo ni hay parejas mutuas) */
+function rnd(n){const a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]%n}
+function nuevoSorteo(){
+  const ids=GENTE.map(p=>p.id);
+  for(let i=ids.length-1;i>0;i--){const j=rnd(i+1);[ids[i],ids[j]]=[ids[j],ids[i]]}
+  const sb=new Uint8Array(8);crypto.getRandomValues(sb);const salt=[...sb].map(b=>b.toString(16).padStart(2,"0")).join("");
+  const d={};
+  ids.forEach((a,i)=>{const b=ids[(i+1)%ids.length].padEnd(10);let h="";for(let k=0;k<b.length;k++)h+=(b.charCodeAt(k)^(AI_fnv(`${salt}|${a}|${k}`)&255)).toString(16).padStart(2,"0");d[a]=h});
+  const S2={salt,d,creado:Date.now()};
+  // comprobación sin mostrar nada
+  const m=ids.map(a=>AI_decod(S2,a)); if(new Set(m).size!==ids.length||ids.some((a,i)=>m[i]===a)) throw new Error("sorteo");
+  return S2;
+}
+$("#repetir").onclick=()=>{ if(!S||!S.salt) return hacer(); $("#repetir").classList.add("hide");$("#confirma").classList.remove("hide") };
+$("#repetirNo").onclick=()=>{$("#repetir").classList.remove("hide");$("#confirma").classList.add("hide")};
+$("#repetirSi").onclick=hacer;
+async function hacer(){
+  $("#sorteoMsg").textContent="Sorteando…";
+  try{
+    const viejo=S&&S.salt; const S2=nuevoSorteo();
+    await api("actual",{method:"PUT",body:JSON.stringify(S2)});
+    if(viejo) await api(`reservas/${viejo}`,{method:"DELETE"}).catch(()=>{});
+    $("#sorteoMsg").textContent="¡Hecho! Sorteo nuevo listo. Ya puedes mandar el enlace.";
+    $("#repetir").classList.remove("hide");$("#confirma").classList.add("hide");
+    cargar();
+  }catch(e){$("#sorteoMsg").textContent=e.message==="permiso"?"Esta cuenta de Google no tiene permiso.":"No se pudo hacer el sorteo. Reintenta."}
+}
+}
+</script>
+</body>
+</html>
